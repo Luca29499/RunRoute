@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#102018" />
+    <title>RunRoute</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIINfQ1pOEpwnn3ly0DlZYOqKEbDUM3JwY=" crossorigin="" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">Running Route Generator</p>
+          <h1>RunRoute</h1>
+        </div>
+        <button class="ghost-button" id="settings-button" type="button">API</button>
+      </header>
+
+      <section class="layout">
+        <form class="panel controls" id="route-form">
+          <div class="field">
+            <label>Startpunkt</label>
+            <div class="button-row">
+              <button class="secondary-button" id="use-location" type="button">Aktuelle Position</button>
+              <button class="secondary-button" id="use-map-center" type="button">Kartenmitte</button>
+            </div>
+            <p class="muted" id="start-label">Noch kein Startpunkt gesetzt.</p>
+          </div>
+
+          <div class="field">
+            <label for="distance">Rundenlänge</label>
+            <div class="stepper">
+              <button class="icon-button" id="distance-minus" type="button" aria-label="Distanz verringern">-</button>
+              <input id="distance" name="distance" type="number" min="3" max="42" step="1" value="15" inputmode="decimal" />
+              <span>km</span>
+              <button class="icon-button" id="distance-plus" type="button" aria-label="Distanz erhöhen">+</button>
+            </div>
+          </div>
+
+          <fieldset class="field">
+            <legend>Prioritäten</legend>
+            <div class="toggle-list">
+              <label><input type="checkbox" name="avoidLights" checked /> Ampeln vermeiden</label>
+              <label><input type="checkbox" name="avoidAsphalt" /> Asphalt vermeiden</label>
+              <label><input type="checkbox" name="avoidUnpaved" /> Unbefestigte Wege vermeiden</label>
+              <label><input type="checkbox" name="avoidHills" checked /> starke Steigungen vermeiden</label>
+              <label><input type="checkbox" name="preferGreen" checked /> grüne/ruhige Wege bevorzugen</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="variants">Varianten</label>
+            <input id="variants" name="variants" type="range" min="3" max="8" value="5" />
+            <output id="variants-label" for="variants">5 Routen</output>
+          </div>
+
+          <button class="primary-button" id="generate" type="button">Routen generieren</button>
+          <p class="muted" id="status">Setze einen Startpunkt und trage deinen API-Key ein.</p>
+        </form>
+
+        <section class="map-wrap">
+          <div id="map"></div>
+        </section>
+      </section>
+
+      <section class="panel results">
+        <div class="section-header">
+          <div>
+            <p class="eyebrow">Bewertung</p>
+            <h2>Routenvarianten</h2>
+          </div>
+          <div class="button-row">
+            <button class="secondary-button" id="share-route" type="button" disabled>Teilen</button>
+            <button class="primary-button" id="export-gpx" type="button" disabled>GPX exportieren</button>
+          </div>
+        </div>
+        <div class="route-list" id="route-list">
+          <div class="empty">Noch keine Route generiert.</div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="settings-dialog">
+      <form class="dialog-card" method="dialog">
+        <div class="section-header">
+          <div>
+            <p class="eyebrow">openrouteservice</p>
+            <h2>API-Key</h2>
+          </div>
+          <button class="icon-button close-button" value="close" aria-label="Schließen">×</button>
+        </div>
+        <p class="muted">Der Key wird nur lokal in deinem Browser gespeichert. Für GitHub Pages brauchst du keinen eigenen Server.</p>
+        <label class="field">
+          API-Key
+          <input id="api-key" type="password" autocomplete="off" placeholder="ORS API-Key einfügen" />
+        </label>
+        <div class="button-row">
+          <button class="primary-button" id="save-api-key" type="button">Speichern</button>
+          <button class="secondary-button danger" id="clear-api-key" type="button">Löschen</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
