@@ -21,8 +21,20 @@
 
       <section class="layout">
         <form class="panel controls" id="route-form">
+          <fieldset class="field">
+            <legend>Route</legend>
+            <div class="mode-grid">
+              <label><input type="radio" name="routeMode" value="roundtrip" checked /> Rundkurs</label>
+              <label><input type="radio" name="routeMode" value="point" /> Start - Ziel</label>
+            </div>
+          </fieldset>
+
           <div class="field">
             <label>Startpunkt</label>
+            <div class="address-grid">
+              <input id="start-address" type="search" placeholder="Adresse oder Ort eingeben" autocomplete="street-address" />
+              <button class="secondary-button" id="search-start" type="button">Suchen</button>
+            </div>
             <div class="button-row">
               <button class="secondary-button" id="use-location" type="button">Aktuelle Position</button>
               <button class="secondary-button" id="use-map-center" type="button">Kartenmitte</button>
@@ -30,7 +42,19 @@
             <p class="muted" id="start-label">Noch kein Startpunkt gesetzt.</p>
           </div>
 
-          <div class="field">
+          <div class="field" id="target-field" hidden>
+            <label>Zielpunkt</label>
+            <div class="address-grid">
+              <input id="target-address" type="search" placeholder="Zieladresse oder Ort eingeben" autocomplete="street-address" />
+              <button class="secondary-button" id="search-target" type="button">Suchen</button>
+            </div>
+            <div class="button-row">
+              <button class="secondary-button" id="use-map-center-target" type="button">Kartenmitte als Ziel</button>
+            </div>
+            <p class="muted" id="target-label">Noch kein Zielpunkt gesetzt.</p>
+          </div>
+
+          <div class="field" id="distance-field">
             <label for="distance">Rundenlänge</label>
             <div class="stepper">
               <button class="icon-button" id="distance-minus" type="button" aria-label="Distanz verringern">-</button>
@@ -51,7 +75,7 @@
             </div>
           </fieldset>
 
-          <div class="field">
+          <div class="field" id="variants-field">
             <label for="variants">Varianten</label>
             <input id="variants" name="variants" type="range" min="3" max="8" value="5" />
             <output id="variants-label" for="variants">5 Routen</output>

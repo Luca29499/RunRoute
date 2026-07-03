@@ -1,21 +1,31 @@
 const ORS_URL = "https://api.openrouteservice.org/v2/directions/foot-walking/geojson";
+const GEOCODE_URL = "https://api.openrouteservice.org/geocode/search";
 const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 const COLORS = ["#a9ff68", "#68d9ff", "#ffd166", "#f78c6b", "#c792ea", "#82aaff", "#ff6b9d", "#8be9fd"];
 
 let map;
 let startMarker;
+let targetMarker;
+let activeTileLayer;
 let routeLayers = [];
 let trafficLightLayer;
 let startPoint = null;
+let targetPoint = null;
 let selectedRoute = null;
 let routes = [];
 
 const apiKeyInput = document.querySelector("#api-key");
+const startAddressInput = document.querySelector("#start-address");
+const targetAddressInput = document.querySelector("#target-address");
 const startLabel = document.querySelector("#start-label");
+const targetLabel = document.querySelector("#target-label");
 const statusLabel = document.querySelector("#status");
 const distanceInput = document.querySelector("#distance");
 const variantsInput = document.querySelector("#variants");
 const variantsLabel = document.querySelector("#variants-label");
+const targetField = document.querySelector("#target-field");
+const distanceField = document.querySelector("#distance-field");
+const variantsField = document.querySelector("#variants-field");
 const routeList = document.querySelector("#route-list");
 const exportButton = document.querySelector("#export-gpx");
 const shareButton = document.querySelector("#share-route");
@@ -33,23 +43,99 @@ function init() {
   document.querySelector("#clear-api-key").addEventListener("click", clearApiKey);
   document.querySelector("#use-location").addEventListener("click", useCurrentLocation);
   document.querySelector("#use-map-center").addEventListener("click", () => setStart(map.getCenter()));
+  document.querySelector("#use-map-center-target").addEventListener("click", () => setTarget(map.getCenter()));
+  document.querySelector("#search-start").addEventListener("click", () => searchAddress("start"));
+  document.querySelector("#search-target").addEventListener("click", () => searchAddress("target"));
   document.querySelector("#distance-minus").addEventListener("click", () => adjustDistance(-1));
   document.querySelector("#distance-plus").addEventListener("click", () => adjustDistance(1));
   document.querySelector("#generate").addEventListener("click", generateRoutes);
   document.querySelector("#export-gpx").addEventListener("click", exportGpx);
   document.querySelector("#share-route").addEventListener("click", shareRoute);
+  document.querySelectorAll("input[name='routeMode']").forEach((input) => {
+    input.addEventListener("change", syncRouteMode);
+  });
+  startAddressInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      searchAddress("start");
+    }
+  });
+  targetAddressInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      searchAddress("target");
+    }
+  });
   variantsInput.addEventListener("input", () => {
     variantsLabel.textContent = `${variantsInput.value} Routen`;
   });
+  syncRouteMode();
 }
 
 function initMap() {
-  map = L.map("map", { zoomControl: true }).setView([50.1109, 8.6821], 13);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  map = L.map("map", {
+    zoomControl: true,
+    preferCanvas: true,
+    tap: false
+  }).setView([50.1109, 8.6821], 13);
+  const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
     maxZoom: 19,
+    updateWhenIdle: true,
+    keepBuffer: 2,
+    attribution: "&copy; OpenStreetMap &copy; CARTO"
+  });
+  const osmDe = L.tileLayer("https://tile.openstreetmap.de/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    updateWhenIdle: true,
+    keepBuffer: 2,
     attribution: "&copy; OpenStreetMap"
+  });
+  const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    updateWhenIdle: true,
+    keepBuffer: 2,
+    attribution: "&copy; OpenStreetMap"
+  });
+  activeTileLayer = carto;
+  activeTileLayer.addTo(map);
+  activeTileLayer.on("tileerror", () => switchTileLayer(osmDe));
+  L.control.layers({
+    "Stabile Karte": carto,
+    "OSM Deutschland": osmDe,
+    "OSM Standard": osm
   }).addTo(map);
-  map.on("click", (event) => setStart(event.latlng));
+  map.on("click", handleMapClick);
+  scheduleMapResize();
+  window.addEventListener("resize", scheduleMapResize);
+}
+
+function switchTileLayer(nextLayer) {
+  if (activeTileLayer === nextLayer) return;
+  if (activeTileLayer) activeTileLayer.remove();
+  activeTileLayer = nextLayer;
+  activeTileLayer.addTo(map);
+  setStatus("Kartenquelle gewechselt, weil die vorherige langsam oder unvollständig geladen hat.");
+  scheduleMapResize();
+}
+
+function scheduleMapResize() {
+  [80, 250, 700].forEach((delay) => {
+    setTimeout(() => {
+      if (map) map.invalidateSize({ animate: false });
+    }, delay);
+  });
+}
+
+function handleMapClick(event) {
+  if (getRouteMode() === "point") {
+    if (!startPoint) {
+      setStart(event.latlng);
+      return;
+    }
+    setTarget(event.latlng);
+    return;
+  }
+  setStart(event.latlng);
 }
 
 function setStart(latlng) {
@@ -61,6 +147,17 @@ function setStart(latlng) {
     startMarker.setLatLng([startPoint.lat, startPoint.lng]);
   }
   startLabel.textContent = `${startPoint.lat.toFixed(5)}, ${startPoint.lng.toFixed(5)}`;
+}
+
+function setTarget(latlng) {
+  targetPoint = { lat: latlng.lat, lng: latlng.lng };
+  if (!targetMarker) {
+    targetMarker = L.marker([targetPoint.lat, targetPoint.lng], { draggable: true }).addTo(map);
+    targetMarker.on("dragend", () => setTarget(targetMarker.getLatLng()));
+  } else {
+    targetMarker.setLatLng([targetPoint.lat, targetPoint.lng]);
+  }
+  targetLabel.textContent = `${targetPoint.lat.toFixed(5)}, ${targetPoint.lng.toFixed(5)}`;
 }
 
 function useCurrentLocation() {
@@ -85,16 +182,89 @@ function adjustDistance(delta) {
   distanceInput.value = next;
 }
 
-function saveApiKey() {
-  localStorage.setItem("runroute.orsKey", apiKeyInput.value.trim());
-  setStatus("API-Key lokal gespeichert.");
-  settingsDialog.close();
+async function searchAddress(kind) {
+  const apiKey = localStorage.getItem("runroute.orsKey") || apiKeyInput.value.trim();
+  const input = kind === "start" ? startAddressInput : targetAddressInput;
+  const query = input.value.trim();
+  if (!apiKey) {
+    settingsDialog.showModal();
+    setStatus("API-Key fehlt. Die Adresssuche läuft über openrouteservice.");
+    return;
+  }
+  if (!query) {
+    setStatus(kind === "start" ? "Startadresse fehlt." : "Zieladresse fehlt.");
+    return;
+  }
+
+  setStatus("Adresse wird gesucht...");
+  try {
+    const point = await geocodeAddress(apiKey, query);
+    if (kind === "start") {
+      setStart(point);
+    } else {
+      setTarget(point);
+    }
+    map.setView([point.lat, point.lng], 15);
+    setStatus("Adresse gesetzt.");
+  } catch (error) {
+    console.warn(error);
+    setStatus("Adresse nicht gefunden. Versuche Ort, Straße und Stadt.");
+  }
+}
+
+async function geocodeAddress(apiKey, query) {
+  const center = map.getCenter();
+  const params = new URLSearchParams({
+    api_key: apiKey,
+    text: query,
+    size: "1",
+    lang: "de",
+    "focus.point.lat": center.lat.toString(),
+    "focus.point.lon": center.lng.toString()
+  });
+  const response = await fetch(`${GEOCODE_URL}?${params.toString()}`);
+  if (!response.ok) throw new Error(`Geocode ${response.status}`);
+  const data = await response.json();
+  const coords = data.features?.[0]?.geometry?.coordinates;
+  if (!coords) throw new Error("No geocode result");
+  return { lng: coords[0], lat: coords[1] };
+}
+
+async function saveApiKey() {
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) {
+    setStatus("API-Key fehlt.");
+    return;
+  }
+
+  setStatus("API-Key wird geprüft...");
+  try {
+    await verifyApiKey(apiKey);
+    localStorage.setItem("runroute.orsKey", apiKey);
+    setStatus("API-Key ist korrekt und wurde lokal gespeichert.");
+    settingsDialog.close();
+  } catch (error) {
+    console.warn(error);
+    setStatus("API-Key wurde abgelehnt. Bitte prüfe den Key bei openrouteservice.");
+  }
 }
 
 function clearApiKey() {
   localStorage.removeItem("runroute.orsKey");
   apiKeyInput.value = "";
   setStatus("API-Key gelöscht.");
+}
+
+async function verifyApiKey(apiKey) {
+  const params = new URLSearchParams({
+    api_key: apiKey,
+    text: "Berlin",
+    size: "1"
+  });
+  const response = await fetch(`${GEOCODE_URL}?${params.toString()}`);
+  if (!response.ok) throw new Error(`API key check ${response.status}`);
+  const data = await response.json();
+  if (!data.features?.length) throw new Error("API key check failed");
 }
 
 async function generateRoutes() {
@@ -108,26 +278,47 @@ async function generateRoutes() {
     setStatus("Startpunkt fehlt. Klicke in die Karte oder nutze aktuelle Position.");
     return;
   }
+  const mode = getRouteMode();
+  if (mode === "point" && !targetPoint) {
+    setStatus("Zielpunkt fehlt. Suche eine Zieladresse oder nutze die Kartenmitte.");
+    return;
+  }
 
   clearRoutes();
-  setStatus("Routen werden generiert...");
+  setStatus(mode === "roundtrip" ? "Routen werden generiert..." : "Route wird berechnet...");
 
   const preferences = readPreferences();
-  const variants = Number(variantsInput.value);
+  const variants = mode === "roundtrip" ? Number(variantsInput.value) : 1;
   const generated = [];
+  const rejected = [];
+  let usedFallbackRoutes = false;
 
-  for (let index = 0; index < variants; index += 1) {
+  const maxAttempts = mode === "roundtrip" ? Math.min(48, variants * 8) : 1;
+  for (let attempt = 0; generated.length < variants && attempt < maxAttempts; attempt += 1) {
     try {
-      const route = await requestRoundTrip(apiKey, preferences, index);
-      generated.push(route);
-      setStatus(`Route ${index + 1}/${variants} berechnet...`);
+      const route = mode === "roundtrip"
+        ? await requestRoundTrip(apiKey, preferences, attempt)
+        : await requestPointRoute(apiKey, preferences, attempt);
+      if (mode === "point" || isDistanceAcceptable(route, preferences)) {
+        generated.push(route);
+      } else {
+        rejected.push(route);
+      }
+      setStatus(mode === "roundtrip"
+        ? `${generated.length}/${variants} passende Routen gefunden...`
+        : "Route berechnet...");
     } catch (error) {
       console.warn(error);
     }
   }
 
+  if (!generated.length && rejected.length) {
+    generated.push(...closestRoutes(rejected, preferences).slice(0, Math.min(variants, 3)));
+    usedFallbackRoutes = true;
+  }
+
   if (!generated.length) {
-    setStatus("Keine Route berechnet. Prüfe API-Key oder Startpunkt.");
+    setStatus("Keine passende Route berechnet. Prüfe API-Key, Startpunkt oder wähle eine andere Länge.");
     return;
   }
 
@@ -138,12 +329,17 @@ async function generateRoutes() {
 
   renderRoutes(trafficLights);
   selectRoute(routes[0].id);
-  setStatus(`${routes.length} Varianten berechnet.`);
+  if (usedFallbackRoutes) {
+    setStatus("Keine exakt passende Route gefunden. Angezeigt werden die nächsten Treffer.");
+  } else {
+    setStatus(mode === "roundtrip" ? `${routes.length} passende Varianten berechnet.` : "Start-Ziel-Route berechnet.");
+  }
 }
 
 function readPreferences() {
   const data = new FormData(document.querySelector("#route-form"));
   return {
+    mode: getRouteMode(),
     distanceKm: clamp(Number(data.get("distance") || 15), 3, 42),
     avoidLights: data.has("avoidLights"),
     avoidAsphalt: data.has("avoidAsphalt"),
@@ -151,6 +347,73 @@ function readPreferences() {
     avoidHills: data.has("avoidHills"),
     preferGreen: data.has("preferGreen")
   };
+}
+
+function getRouteMode() {
+  return document.querySelector("input[name='routeMode']:checked")?.value || "roundtrip";
+}
+
+function isDistanceAcceptable(route, preferences) {
+  const distanceKm = route.distance / 1000;
+  const toleranceKm = distanceToleranceKm(preferences.distanceKm);
+  return Math.abs(distanceKm - preferences.distanceKm) <= toleranceKm;
+}
+
+function closestRoutes(routeCandidates, preferences) {
+  return [...routeCandidates].sort((a, b) =>
+    Math.abs(a.distance / 1000 - preferences.distanceKm) - Math.abs(b.distance / 1000 - preferences.distanceKm)
+  );
+}
+
+function distanceToleranceKm(targetKm) {
+  return Math.max(1.2, targetKm * 0.16);
+}
+
+function syncRouteMode() {
+  const isPointRoute = getRouteMode() === "point";
+  targetField.hidden = !isPointRoute;
+  distanceField.hidden = isPointRoute;
+  variantsField.hidden = isPointRoute;
+  if (isPointRoute) {
+    variantsLabel.textContent = "1 Route";
+    setStatus("Start und Ziel setzen. Karte: erster Klick Start, zweiter Klick Ziel.");
+  } else {
+    variantsLabel.textContent = `${variantsInput.value} Routen`;
+    setStatus("Setze einen Startpunkt und wähle deine Rundenlänge.");
+  }
+  scheduleMapResize();
+}
+
+async function requestPointRoute(apiKey, preferences, index) {
+  const body = {
+    coordinates: [[startPoint.lng, startPoint.lat], [targetPoint.lng, targetPoint.lat]],
+    elevation: true,
+    instructions: false,
+    geometry_simplify: false,
+    extra_info: ["surface", "waytype", "steepness"],
+    options: {
+      profile_params: {
+        weightings: {
+          green: preferences.preferGreen ? 0.75 : 0.25,
+          quiet: preferences.preferGreen ? 0.75 : 0.35
+        }
+      }
+    }
+  };
+
+  const response = await fetch(ORS_URL, {
+    method: "POST",
+    headers: {
+      "Authorization": apiKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(`ORS ${response.status}`);
+  const data = await response.json();
+  const feature = data.features?.[0];
+  if (!feature) throw new Error("No route feature");
+  return normalizeRoute(feature, index);
 }
 
 async function requestRoundTrip(apiKey, preferences, index) {
@@ -232,7 +495,7 @@ async function fetchTrafficLights(routeCandidates) {
 
 function scoreRoute(route, preferences, trafficLights, sortedIndex) {
   const distanceKm = route.distance / 1000;
-  const distancePenalty = Math.abs(distanceKm - preferences.distanceKm) * 8;
+  const distancePenalty = preferences.mode === "roundtrip" ? Math.abs(distanceKm - preferences.distanceKm) * 8 : 0;
   const lightCount = preferences.avoidLights ? countNearbyTrafficLights(route.coords, trafficLights) : 0;
   const surfaceStats = summarizeExtra(route.extras.surface);
   const steepStats = summarizeExtra(route.extras.steepness);
@@ -259,14 +522,20 @@ function scoreRoute(route, preferences, trafficLights, sortedIndex) {
 }
 
 function renderRoutes(trafficLights) {
+  const isPointRoute = getRouteMode() === "point";
+  const targetKm = Number(distanceInput.value || 0);
   routeList.replaceChildren(...routes.map((route, index) => {
+    const routeKm = route.distance / 1000;
+    const distanceLabel = isPointRoute
+      ? `${routeKm.toFixed(2)} km`
+      : `${routeKm.toFixed(2)} km · Ziel ${targetKm.toFixed(0)} km`;
     const card = document.createElement("article");
     card.className = "route-card";
     card.dataset.routeId = route.id;
     card.innerHTML = `
-      <h3>Variante ${index + 1} · Score ${route.score}</h3>
+      <h3>${isPointRoute ? "Start-Ziel-Route" : `Variante ${index + 1}`} · Score ${route.score}</h3>
       <div class="score-grid">
-        <div class="score-item"><strong>Distanz</strong><span>${(route.distance / 1000).toFixed(2)} km</span></div>
+        <div class="score-item"><strong>Distanz</strong><span>${distanceLabel}</span></div>
         <div class="score-item"><strong>Ampeln</strong><span>${route.lightCount}</span></div>
         <div class="score-item"><strong>Asphalt</strong><span>${Math.round(route.asphaltRatio * 100)}%</span></div>
         <div class="score-item"><strong>Unbefestigt</strong><span>${Math.round(route.unpavedRatio * 100)}%</span></div>
@@ -296,7 +565,10 @@ function drawRoutes() {
     layer.on("click", () => selectRoute(route.id));
     return layer;
   });
-  if (routes[0]) map.fitBounds(routeLayers[0].getBounds(), { padding: [24, 24] });
+  if (routes[0]) {
+    map.fitBounds(routeLayers[0].getBounds(), { padding: [24, 24] });
+    scheduleMapResize();
+  }
 }
 
 function drawTrafficLights(trafficLights) {

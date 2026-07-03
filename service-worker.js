@@ -1,4 +1,4 @@
-const CACHE_NAME = "runroute-v1";
+const CACHE_NAME = "runroute-v5";
 const ASSETS = [
   "./",
   "./index.html",
